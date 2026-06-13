@@ -143,6 +143,10 @@ class MemeCombatMixin:
                 "enabled": self._to_bool(follow.get("enabled"), True),
                 "time_window_seconds": max(1, min(follow_window, 600)),
                 "same_image_count": max(2, min(follow_count, 20)),
+                "distinct_users_required": self._to_bool(
+                    follow.get("distinct_users_required"),
+                    False,
+                ),
             },
             "image_burst": {
                 "enabled": self._to_bool(burst.get("enabled"), True),
@@ -602,7 +606,13 @@ class MemeCombatMixin:
                 and now - self._to_float(candidate.get("ts"), 0.0) <= window
             ]
             send_item = matches[-1] if matches else item
-            if len(matches) < threshold:
+            if (
+                self._meme_combat_follow_match_count(
+                    matches,
+                    bool(follow_cfg.get("distinct_users_required")),
+                )
+                < threshold
+            ):
                 continue
             if await self._send_meme_combat_item(
                 event,
@@ -612,6 +622,24 @@ class MemeCombatMixin:
             ):
                 followed.add(digest)
             return
+
+    def _meme_combat_follow_match_count(
+        self,
+        matches: list[dict[str, Any]],
+        distinct_users_required: bool,
+    ) -> int:
+        if not distinct_users_required:
+            return len(matches)
+        senders = set()
+        unknown_seen = False
+        for item in matches:
+            sender_id = str(item.get("sender_id") or "").strip()
+            if sender_id:
+                senders.add(sender_id)
+            elif not unknown_seen:
+                senders.add("")
+                unknown_seen = True
+        return len(senders)
 
     def _maybe_start_meme_battle_task(
         self,

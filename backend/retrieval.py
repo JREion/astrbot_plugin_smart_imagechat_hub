@@ -8,6 +8,7 @@ from .common import (
     MessageEventResult,
     PENDING_PROACTIVE_EMOJI_EXTRA_KEY,
     Path,
+    PROACTIVE_EMOJI_DECISION_EXTRA_KEY,
     SEARCH_CANDIDATE_LIMIT,
     SEARCH_QUERY_STOPWORDS,
     SEARCH_SELECTION_POOL_SIZE,
@@ -184,6 +185,8 @@ class RetrievalMixin:
     async def _maybe_append_proactive_emoji(self, event: AstrMessageEvent) -> None:
         if event.get_extra(SKIP_PROACTIVE_EMOJI_EXTRA_KEY, False):
             return
+        if event.get_extra(PROACTIVE_EMOJI_DECISION_EXTRA_KEY, False):
+            return
         cfg = self._proactive_emoji_config()
         if not cfg["enabled"]:
             return
@@ -197,6 +200,7 @@ class RetrievalMixin:
         if any(isinstance(comp, Image) for comp in result.chain):
             return
 
+        event.set_extra(PROACTIVE_EMOJI_DECISION_EXTRA_KEY, True)
         probability = self._to_float(cfg.get("trigger_probability"), 0.25)
         if probability <= 0 or random.random() > probability:
             return

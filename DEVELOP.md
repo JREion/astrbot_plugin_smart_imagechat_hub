@@ -1,5 +1,31 @@
 # DEVELOP
 
+# v2.8.2
+
+- Fixed Page More Config persistence for `page_library_default_view_mode` by
+  adding it as an invisible native config schema field, so AstrBot schema
+  integrity cleanup no longer drops the Page setting during plugin reloads.
+- Fixed manual model-fallback provider priority persistence on service startup
+  by preserving saved provider ids when AstrBot has not exposed provider options
+  yet, instead of normalizing the list to empty during migration.
+- Reduced Page gallery flicker when switching library scopes by reusing the last
+  known gallery column count while a hidden library list reports zero width.
+- Bumped plugin metadata, runtime version, and Page backup-version constant to
+  `v2.8.2`.
+
+# v2.8.1
+
+- Added the `meme_combat.follow_pattern.distinct_users_required` option to both
+  native WebUI config and the Page meme-combat dialog. When enabled, join-pattern
+  matching counts unique senders for the same image digest inside the configured
+  time window, so repeated sends by one user only count once.
+- Hardened proactive emoji replies with an event-level decision marker. The
+  configured `trigger_probability` was read from the correct config field, but
+  repeated `on_decorating_result` invocations for the same message could sample
+  more than once and raise the effective trigger rate.
+- Bumped plugin metadata, runtime version, and Page backup-version constant to
+  `v2.8.1`.
+
 # v2.8.0
 
 - Added a Page-only Cloudflare R2 imagebed import flow. Users can configure

@@ -832,6 +832,18 @@
                 <input id="memeCombatFollowCountInput" type="number" min="2" step="1" />
               </div>
             </div>
+            <div class="config-item">
+              <div class="config-item-copy">
+                <label for="memeCombatFollowDistinctUsersInput">队形图片必须来自不同用户</label>
+                <p>开启后，相同用户在统计窗口内多次发送同一张图片只计为一次；必须达到指定数量的不同用户发送同一张图片，bot 才会加入队形。</p>
+              </div>
+              <div class="config-item-control">
+                <label class="switch-option">
+                  <input id="memeCombatFollowDistinctUsersInput" type="checkbox" />
+                  <span> </span>
+                </label>
+              </div>
+            </div>
           </section>
 
           <section class="config-section">
@@ -1160,7 +1172,7 @@
             <div class="config-item">
               <div class="config-item-copy">
                 <label for="configLibraryDefaultViewModeInput">图像库默认展示方式</label>
-                <p>后续打开 Page 时，三个图像库管理栏目会使用该展示方式。</p>
+                <p>后续打开 Page 时，四个图像库管理栏目会使用该展示方式。</p>
               </div>
               <div class="config-item-control">
                 <select id="configLibraryDefaultViewModeInput">
