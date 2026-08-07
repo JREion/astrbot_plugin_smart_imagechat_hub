@@ -3,6 +3,7 @@ from .backup_restore import BackupRestoreMixin
 from .caption_library import CaptionLibraryMixin
 from .config_schema import ConfigSchemaMixin
 from .external_import import ExternalImportMixin
+from .image_dedup import ImageDedupMixin
 from .imagebed_import import ImageBedImportMixin
 from .image_management import ImageManagementMixin
 from .llm_context import LLMContextMixin
@@ -18,6 +19,7 @@ __all__ = [
     "CaptionLibraryMixin",
     "ConfigSchemaMixin",
     "ExternalImportMixin",
+    "ImageDedupMixin",
     "ImageBedImportMixin",
     "ImageManagementMixin",
     "LLMContextMixin",

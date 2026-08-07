@@ -1,4 +1,5 @@
 from .common import (
+    AUTO_ACCEPT_FILTER_DEFAULT_PROMPT,
     AUTO_COLLECTION_CONFIG_KEY,
     Any,
     CAPTION_PROMPT_VERSION,
@@ -11,6 +12,7 @@ from .common import (
     GLOBAL_TAGS_CONFIG_KEY,
     IMAGEBED_LIBRARY_SOURCE,
     IMAGE_TAGS_CONFIG_KEY,
+    LEGACY_AUTO_ACCEPT_FILTER_PROMPT,
     LIBRARY_WATCH_INTERVAL_SECONDS,
     MANUAL_LIBRARY_SOURCE,
     MEME_COMBAT_CONFIG_KEY,
@@ -220,6 +222,7 @@ class CaptionLibraryMixin:
                 item["tag_source"] = "caption+config"
                 item["caption_prompt_version"] = CAPTION_PROMPT_VERSION
 
+            await self._backfill_missing_phashes(save=False)
             self._save_index()
             self._sync_config_image_files(existing_rel_paths)
             self._sync_config_tags(existing_rel_paths)
@@ -844,8 +847,31 @@ class CaptionLibraryMixin:
             "pending_pool_limit": max(0, pending_pool_limit),
             "pending_ttl_days": max(0, pending_ttl_days),
             "auto_accept": self._to_bool(raw.get("auto_accept"), False),
+            "auto_accept_filter_enabled": self._to_bool(
+                raw.get("auto_accept_filter_enabled"),
+                True,
+            ),
+            "auto_accept_filter_prompt": self._auto_accept_filter_prompt(raw),
+            "auto_accept_reject_qr": self._to_bool(
+                raw.get("auto_accept_reject_qr"),
+                True,
+            ),
+            "auto_accept_reject_similar": self._to_bool(
+                raw.get("auto_accept_reject_similar"),
+                True,
+            ),
+            "auto_accept_similar_threshold": max(
+                0,
+                self._to_int(raw.get("auto_accept_similar_threshold"), 6),
+            ),
             "solidified_library_limit": solidified_library_limit,
         }
+
+    def _auto_accept_filter_prompt(self, raw: dict[str, Any]) -> str:
+        prompt = str(raw.get("auto_accept_filter_prompt") or "").strip()
+        if not prompt or prompt == LEGACY_AUTO_ACCEPT_FILTER_PROMPT:
+            return AUTO_ACCEPT_FILTER_DEFAULT_PROMPT
+        return prompt
 
     def _normalize_scheduled_backup_config(self, raw: Any) -> dict[str, Any]:
         raw = raw if isinstance(raw, dict) else {}
@@ -1349,6 +1375,78 @@ class CaptionLibraryMixin:
                     )
                     if not isinstance(item, dict):
                         continue
+                    if (
+                        auto_tags
+                        and not generation_failed
+                        and self._library_source_for_rel_path(rel_path, item)
+                        == COLLECTED_LIBRARY_SOURCE
+                        and self._auto_collection_config().get(
+                            "auto_accept_reject_qr"
+                        )
+                    ):
+                        qr_keyword = self._text_contains_qr_keyword(
+                            "、".join(auto_tags)
+                        )
+                        if qr_keyword:
+                            digest = ""
+                            try:
+                                digest = self._cached_sha256(abs_path)
+                            except Exception:
+                                digest = ""
+                            logger.info(
+                                "astrbot_plugin_smart_imagechat_hub: "
+                                "auto-collected image %s was tagged with "
+                                "QR-related keyword %r by the AI; removing it "
+                                "from the library.",
+                                rel_path,
+                                qr_keyword,
+                            )
+                            self._delete_image(
+                                str(item.get("id") or self._image_id(rel_path)),
+                                source=COLLECTED_LIBRARY_SOURCE,
+                                sync_after=False,
+                            )
+                            if digest:
+                                self._remember_discarded_digests([digest])
+                            self._save_index()
+                            existing_rel_paths = (
+                                self._all_existing_index_rel_paths()
+                            )
+                            self._sync_config_image_files(existing_rel_paths)
+                            self._sync_config_tags(existing_rel_paths)
+                            self._refresh_image_tag_schema(existing_rel_paths)
+                            self._last_library_signature = (
+                                self._library_signature_for_rel_paths(
+                                    existing_rel_paths
+                                )
+                            )
+                            remaining = len(
+                                [
+                                    path
+                                    for path in self._pending_caption_rel_paths()
+                                    if path not in attempted_rel_paths
+                                ]
+                            )
+                            total = completed + failed + remaining
+                            self._set_caption_progress(
+                                status="running" if remaining else "done",
+                                total=total,
+                                completed=completed,
+                                failed=failed,
+                                remaining=remaining,
+                                current_image=(
+                                    "" if remaining == 0 else rel_path
+                                ),
+                                message=(
+                                    f"Removed {rel_path} (AI tags flagged "
+                                    f"QR keyword)."
+                                ),
+                                error_detail="",
+                                error_image="",
+                                error_message="",
+                                error_source="",
+                            )
+                            continue
                     if fatal_error:
                         failed += 1
                         source = self._rollback_caption_failed_item(item, rel_path)

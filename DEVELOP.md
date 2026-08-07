@@ -1,5 +1,64 @@
 # DEVELOP
 
+# v2.9.2
+
+- Added an AI-text defense-in-depth layer for QR rejection in auto collection.
+  The accept filter now scans the LLM's reply text for QR-related keywords
+  (二维码, 条形码, 收款码, 付款码, 加群码, 邀请码, 小程序码, 红包码, 名片码,
+  商品码, 登录码, 防伪码, qrcode, barcode, wechatpay, alipay, ...). Even when a
+  weak model returns `skip: false`, an image whose reply mentions such a code is
+  still skipped, so QR images are not stored. Negated mentions (没有二维码,
+  无二维码, 不是二维码, no qr code, ...) are ignored so normal captions do not match.
+- The image caption prompt now instructs the model to add a "二维码" tag whenever
+  any identifiable code appears in the image.
+- Post-caption cleanup: after AI tag generation, an auto-collected image whose
+  generated tags contain a QR keyword is removed from the solidified library and
+  its digest is remembered as discarded (only when
+  `auto_accept_reject_qr` is enabled and the image source is `auto_collected`).
+- Bumped plugin metadata, runtime version, and Page backup-version constant to
+  `v2.9.2`.
+
+# v2.9.1
+
+- Fixed auto-accept filtering letting some QR/payment-code images through. The
+  accept filter now runs deterministic local checks before any LLM call:
+  - `auto_accept_reject_qr` detects QR-style finder patterns (1:1:3:1:1) with a
+    pure numpy scan, so WeChat/Alipay payment codes and similar QR images are
+    skipped without calling any AI API.
+  - `auto_accept_reject_similar` skips images whose 64-bit difference hash is
+    within `auto_accept_similar_threshold` of an existing library or pending
+    image, avoiding duplicate memes locally. Perceptual hashes are stored on
+    index/pool items, backfilled during library sync and at startup.
+  - The LLM filter is only reached when neither local check triggers.
+- Updated the default `auto_accept_filter_prompt` to be stricter about QR codes
+  (payment/collection codes, small or corner QR codes) and added a migration so
+  the untouched v2.9.0 default prompt is upgraded in place.
+- The filter still fails open for LLM errors, but local QR/similarity checks
+  remain deterministic regardless of provider availability.
+- Bumped plugin metadata, runtime version, and Page backup-version constant to
+  `v2.9.1`.
+
+# v2.9.0
+
+- Added an LLM-based accept filter for auto image collection. When
+  `auto_image_collection.auto_accept` and the new
+  `auto_accept_filter_enabled` are both enabled, every collected image is
+  screened by the configured image-caption provider before entering the
+  solidified library. Images that match the skip prompt are not stored, are
+  remembered in the discarded-digest history so later identical images are
+  skipped without another LLM call, and the collection continues.
+- Added `auto_image_collection.auto_accept_filter_prompt`, a native WebUI and
+  Page setting that customizes the accept-filter instructions. When empty, the
+  built-in default prompt is used, which skips images containing QR/barcode
+  codes, non-meme content (photos, selfies, product shots, document pages),
+  user screenshots (screen/chat/web/UI captures), and blank or corrupted
+  images.
+- The filter fails open: a missing provider, a provider failure, or a
+  non-JSON reply accepts the image instead of dropping it, so collection is
+  not blocked by LLM errors.
+- Bumped plugin metadata, runtime version, and Page backup-version constant to
+  `v2.9.0`.
+
 # v2.8.3
 
 - Added `auto_image_collection.ignored_sender_ids`, a native WebUI and Page

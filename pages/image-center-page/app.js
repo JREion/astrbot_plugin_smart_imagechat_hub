@@ -270,6 +270,21 @@ const els = {
   autoCollectionAutoAcceptInput: document.getElementById(
     "autoCollectionAutoAcceptInput",
   ),
+  autoCollectionFilterEnabledInput: document.getElementById(
+    "autoCollectionFilterEnabledInput",
+  ),
+  autoCollectionFilterPromptInput: document.getElementById(
+    "autoCollectionFilterPromptInput",
+  ),
+  autoCollectionRejectQrInput: document.getElementById(
+    "autoCollectionRejectQrInput",
+  ),
+  autoCollectionRejectSimilarInput: document.getElementById(
+    "autoCollectionRejectSimilarInput",
+  ),
+  autoCollectionSimilarThresholdInput: document.getElementById(
+    "autoCollectionSimilarThresholdInput",
+  ),
   autoCollectionRejectDiscardedInput: document.getElementById(
     "autoCollectionRejectDiscardedInput",
   ),
@@ -458,7 +473,7 @@ const els = {
 };
 
 const pluginApiBase = "/api/plug/astrbot_plugin_smart_imagechat_hub";
-const PLUGIN_VERSION = "v2.8.3";
+const PLUGIN_VERSION = "v2.9.2";
 let bridge = window.AstrBotPluginPage || null;
 let bridgeReady = false;
 let bridgeUnavailable = false;
@@ -4557,6 +4572,17 @@ function fillAutoCollectionDialog(config) {
     ? config.ignored_sender_ids.join("\n")
     : "";
   els.autoCollectionAutoAcceptInput.checked = config.auto_accept === true;
+  els.autoCollectionFilterEnabledInput.checked =
+    config.auto_accept_filter_enabled === true;
+  els.autoCollectionFilterPromptInput.value =
+    config.auto_accept_filter_prompt || "";
+  els.autoCollectionRejectQrInput.checked =
+    config.auto_accept_reject_qr === true;
+  els.autoCollectionRejectSimilarInput.checked =
+    config.auto_accept_reject_similar === true;
+  els.autoCollectionSimilarThresholdInput.value = String(
+    config.auto_accept_similar_threshold ?? 6,
+  );
   els.autoCollectionRejectDiscardedInput.checked =
     config.auto_reject_discarded === true;
   els.autoCollectionSolidifiedLimitInput.value = String(
@@ -4580,6 +4606,17 @@ function readAutoCollectionDialog() {
       els.autoCollectionIgnoredSendersInput.value,
     ),
     auto_accept: els.autoCollectionAutoAcceptInput.checked,
+    auto_accept_filter_enabled:
+      els.autoCollectionFilterEnabledInput.checked,
+    auto_accept_filter_prompt:
+      els.autoCollectionFilterPromptInput.value.trim(),
+    auto_accept_reject_qr: els.autoCollectionRejectQrInput.checked,
+    auto_accept_reject_similar: els.autoCollectionRejectSimilarInput.checked,
+    auto_accept_similar_threshold: clampInt(
+      els.autoCollectionSimilarThresholdInput.value,
+      6,
+      0,
+    ),
     auto_reject_discarded: els.autoCollectionRejectDiscardedInput.checked,
     solidified_library_limit: clampInt(
       els.autoCollectionSolidifiedLimitInput.value,

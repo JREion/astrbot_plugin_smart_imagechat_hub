@@ -9,6 +9,7 @@ from .backend import (
     ConfigSchemaMixin,
     ExternalImportMixin,
     ImageBedImportMixin,
+    ImageDedupMixin,
     ImageManagementMixin,
     LLMContextMixin,
     MemeCombatMixin,
@@ -56,6 +57,7 @@ class SmartImageSenderPlugin(
     AutoCollectionMixin,
     ExternalImportMixin,
     ImageBedImportMixin,
+    ImageDedupMixin,
     ImageManagementMixin,
     MemeCombatMixin,
     RetrievalMixin,
@@ -85,10 +87,12 @@ class SmartImageSenderPlugin(
         self._model_provider_failure_until: dict[str, float] = {}
         self._auto_collection_queue: asyncio.Queue[dict[str, Any]] | None = None
         self._auto_collection_worker_task: asyncio.Task | None = None
+        self._phash_backfill_task: asyncio.Task | None = None
         self._external_import_task: asyncio.Task | None = None
         self._imagebed_import_task: asyncio.Task | None = None
         self._last_library_signature = ""
         self._image_digest_cache: dict[str, tuple[int, int, str]] = {}
+        self._image_phash_cache: dict[str, tuple[int, int, int]] = {}
         self._index: dict[str, Any] = self._load_index()
         self._collection_pool: dict[str, Any] = self._load_collection_pool()
         self._discarded_collection: dict[str, Any] = self._load_discarded_collection()
@@ -124,8 +128,15 @@ class SmartImageSenderPlugin(
         self._start_scheduled_backup_task()
         self._start_imagebed_sync_task()
         self._start_auto_collection_worker()
+        self._start_phash_backfill_task()
 
     async def terminate(self) -> None:
+        if self._phash_backfill_task and not self._phash_backfill_task.done():
+            self._phash_backfill_task.cancel()
+            try:
+                await self._phash_backfill_task
+            except asyncio.CancelledError:
+                pass
         if self._auto_collection_worker_task and not self._auto_collection_worker_task.done():
             self._auto_collection_worker_task.cancel()
             try:
