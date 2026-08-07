@@ -6,7 +6,7 @@ configuration semantics change.
 
 ## Version
 
-- Current plugin version: `v2.8.3`
+- Current plugin version: `v2.9.2`
 - AstrBot requirement: `>=4.24.2`
 - Main entry: `main.py`
 - Backend package: `backend/`
@@ -30,6 +30,7 @@ astrbot_plugin_smart_imagechat_hub/
 |   |-- llm_context.py
 |   |-- config_schema.py
 |   |-- external_import.py
+|   |-- image_dedup.py
 |   |-- imagebed_import.py
 |   |-- caption_library.py
 |   |-- backup_restore.py
@@ -108,9 +109,31 @@ astrbot_plugin_smart_imagechat_hub/
   whose images are not auto-collected in any group while their messages are
   still processed normally. `auto_reject_discarded` optionally records only
   pending-pool manual discards as SHA-256 digests and skips those images during
-  future collection. Runtime collection uses a bounded background queue
-  (`AUTO_COLLECTION_QUEUE_MAXSIZE`) so image bursts are skipped instead of
-  accumulating work on AstrBot's message-processing path.
+  future collection.   `auto_accept_filter_enabled` plus the editable
+  `auto_accept_filter_prompt` add an optional LLM accept filter: when
+  `auto_accept` is enabled, each image is screened before auto-accept, and
+  images matching the skip prompt (default: QR/barcode codes, non-meme
+  content, user screenshots, blank/corrupted images) are skipped and recorded
+  in the discarded-digest history. Two deterministic local checks run before
+  the LLM call and never use an AI API: `auto_accept_reject_qr` scans for QR
+  finder patterns (1:1:3:1:1) with a pure numpy detector, and
+  `auto_accept_reject_similar` compares a 64-bit difference hash against
+  existing library/pending images using `auto_accept_similar_threshold`.
+  Perceptual hashes are stored on index and pool items and backfilled during
+  library sync and at startup. As defense in depth, `_text_contains_qr_keyword`
+  (backend/image_dedup.py) scans the LLM filter reply for QR-related keywords
+  (二维码, 条形码, 收款码, 付款码, 加群码, 邀请码, 小程序码, 红包码, 名片码,
+  商品码, 登录码, 防伪码, qrcode, barcode, wechatpay, alipay, ...), ignoring
+  negated mentions (没有二维码, 无二维码, 不是二维码, no qr code), so even a
+  weak model that returns `skip: false` cannot let a QR image through. The
+  caption prompt (backend/retrieval.py `_caption_image`) adds a "二维码" tag
+  whenever any identifiable code is present, and the caption worker
+  (backend/caption_library.py `_caption_pending_images`) removes auto-collected
+  images whose generated tags contain a QR keyword, remembering their digest as
+  discarded when `auto_accept_reject_qr` is enabled.
+  Runtime collection uses a bounded background
+  queue (`AUTO_COLLECTION_QUEUE_MAXSIZE`) so image bursts are skipped instead
+  of accumulating work on AstrBot's message-processing path.
 - `scheduled_backup`: Controls daily automatic ZIP export, retention count, and
   the read-only list of stored backups.
 - `model_fallback_options`: Controls model-failure fallback for plugin-owned LLM
@@ -166,6 +189,12 @@ message hooks stay in `main.py` and call methods supplied by backend mixins.
   window tracking, join-pattern replies, image-burst sends, continuous-image
   battle detection, quick visual semantic analysis, and cooldown/state reset
   rules to prevent image loops.
+- `backend/image_dedup.py`: local, no-API image screening for auto collection.
+  Computes 64-bit difference hashes (Pillow + numpy) for perceptual similarity
+  dedupe against existing index/pool images, detects QR-style finder patterns
+  with a pure numpy ratio scan, provides `_text_contains_qr_keyword` for
+  AI-reply/tag keyword screening, and backfills missing hashes during library
+  sync and at startup.
 - `backend/image_management.py`: per-image tag updates, global tags, deletion,
   and Page image item formatting.
 - `backend/retrieval.py`: local candidate ranking, LLM match/proactive emoji
@@ -375,7 +404,10 @@ Main sections in `pages/image-center-page/index.html`:
   same imagebed import dialog as the capabilities-panel button.
 - Auto-collection dialog: `autoCollectionButton`, `autoCollectionOverlay`,
   save/cancel buttons, and the auto-collection config inputs, including
-  `autoCollectionTtlInput`, `autoCollectionIgnoredSendersInput`, and
+  `autoCollectionTtlInput`, `autoCollectionIgnoredSendersInput`,
+  `autoCollectionFilterEnabledInput`, `autoCollectionFilterPromptInput`,
+  `autoCollectionRejectQrInput`, `autoCollectionRejectSimilarInput`,
+  `autoCollectionSimilarThresholdInput`, and
   `autoCollectionRejectDiscardedInput`.
 - External import dialog: `externalImportOverlay`, `externalImportTree`,
   `externalImportSelectedPath`, `externalImportStatHint`,

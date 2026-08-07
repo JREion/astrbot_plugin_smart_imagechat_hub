@@ -28,7 +28,7 @@ from quart import Response, jsonify, request, send_file
 
 
 PLUGIN_NAME = "astrbot_plugin_smart_imagechat_hub"
-PLUGIN_VERSION = "v2.8.3"
+PLUGIN_VERSION = "v2.9.2"
 SKIP_PROACTIVE_EMOJI_EXTRA_KEY = "smart_imagesender_skip_proactive_emoji"
 PENDING_PROACTIVE_EMOJI_EXTRA_KEY = "smart_imagesender_pending_proactive_emoji"
 PROACTIVE_EMOJI_DECISION_EXTRA_KEY = "smart_imagesender_proactive_emoji_decision"
@@ -70,6 +70,81 @@ IMAGEBED_IMPORT_LIBRARY_FOLDER = "imagebed_import/imported_library"
 IMAGEBED_IMPORT_THUMBNAIL_FOLDER = "imagebed_import/thumbnails"
 AUTO_COLLECTION_POOL_FILENAME = "auto_collection_pool.json"
 AUTO_COLLECTION_DISCARDED_FILENAME = "auto_collection_discarded.json"
+AUTO_ACCEPT_FILTER_DEFAULT_PROMPT = (
+    "你是图片图库入库审核助手。请判断这张图片是否适合加入\"表情包斗图图库\"。\n"
+    "如果图片符合以下任何一种\"跳过\"情况，请输出 {\"skip\": true, \"reason\": \"简要说明\"}：\n"
+    "1. 图片中包含任何可识别的二维码/条形码，例如：收款码、付款码（微信、支付宝等）、加群码、"
+    "邀请码、小程序码、红包码、名片码、商品码、登录码、防伪码等；即使二维码较小或位于图片角落也必须识别并跳过；\n"
+    "2. 图片不是表情包/梗图，而是普通内容，例如：风景照、人物自拍或合照、证件照、美食实物照、"
+    "商品图、影视截图、新闻或资料页面、纯文字公告；\n"
+    "3. 图片是用户截图，例如：手机或电脑屏幕截图、聊天记录截图、朋友圈/微博截图、网页截图、"
+    "系统设置或应用界面截图、长截图等；\n"
+    "4. 图片为纯色、空白、加载失败占位图或明显损坏的低质量图片。\n"
+    "只有真正适合斗图/表情包使用的图片才输出 {\"skip\": false, \"reason\": \"简要说明\"}，"
+    "例如：搞笑表情包、梗图、二次元或真人改图、带趣味文字的表情、可用于回应的有趣图片。\n"
+    "注意：\n"
+    "- 判断依据必须来自图片本身，不要猜测；\n"
+    "- 只要图中出现可识别的二维码，即使主体是表情包改图，仍然要跳过；\n"
+    "- 只输出一个 JSON 对象，不要输出解释或 Markdown。"
+)
+LEGACY_AUTO_ACCEPT_FILTER_PROMPT = (
+    "你是图片图库入库审核助手。请判断这张图片是否适合加入\"表情包斗图图库\"。\n"
+    "如果图片符合以下任何一种\"跳过\"情况，请输出 {\"skip\": true, \"reason\": \"简要说明\"}：\n"
+    "1. 图片中包含二维码、条形码、小程序码、收款码、加群码、邀请码、防伪码等可识别的码；\n"
+    "2. 图片不是表情包/梗图，而是普通内容，例如：风景照、人物自拍或合照、证件照、美食实物照、"
+    "商品图、影视截图、新闻或资料页面、纯文字公告；\n"
+    "3. 图片是用户截图，例如：手机或电脑屏幕截图、聊天记录截图、朋友圈/微博截图、网页截图、"
+    "系统设置或应用界面截图、长截图等；\n"
+    "4. 图片为纯色、空白、加载失败占位图或明显损坏的低质量图片。\n"
+    "只有真正适合斗图/表情包使用的图片才输出 {\"skip\": false, \"reason\": \"简要说明\"}，"
+    "例如：搞笑表情包、梗图、二次元或真人改图、带趣味文字的表情、可用于回应的有趣图片。\n"
+    "注意：\n"
+    "- 判断依据必须来自图片本身，不要猜测；\n"
+    "- 即使主体是表情包改图，只要图中出现可识别的二维码，仍然要跳过；\n"
+    "- 只输出一个 JSON 对象，不要输出解释或 Markdown。"
+)
+AUTO_ACCEPT_REJECT_QR_KEYWORDS = (
+    "二维码",
+    "条形码",
+    "收款码",
+    "付款码",
+    "收付款码",
+    "支付码",
+    "加群码",
+    "群二维码",
+    "进群码",
+    "邀请码",
+    "小程序码",
+    "红包码",
+    "名片码",
+    "商品码",
+    "登录码",
+    "防伪码",
+    "qrcode",
+    "qr code",
+    "qr",
+    "barcode",
+    "bar code",
+    "wechatpay",
+    "alipay",
+)
+AUTO_ACCEPT_REJECT_QR_NEGATIONS = (
+    "没有",
+    "无",
+    "未检测到",
+    "未发现",
+    "未见",
+    "不含",
+    "不存在",
+    "不是",
+    "并非",
+    "没",
+    "no ",
+    "not ",
+    "without ",
+    "don't",
+    "doesn't",
+)
 EXTERNAL_IMPORT_STATE_FILENAME = "external_import_state.json"
 EXTERNAL_IMPORT_THUMBNAIL_FOLDER = "external_import/thumbnails"
 IMAGEBED_IMPORT_STATE_FILENAME = "imagebed_import_state.json"

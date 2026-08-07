@@ -1,4 +1,5 @@
 from .common import (
+    AUTO_ACCEPT_FILTER_DEFAULT_PROMPT,
     AUTO_COLLECTION_CONFIG_KEY,
     AUTO_COLLECTION_DOWNLOAD_CHUNK_BYTES,
     AUTO_COLLECTION_IMAGE_CONVERT_TIMEOUT_SECONDS,
@@ -220,6 +221,25 @@ class AutoCollectionMixin:
             self._auto_collection_worker_loop(),
         )
 
+    def _start_phash_backfill_task(self) -> None:
+        if self._phash_backfill_task and not self._phash_backfill_task.done():
+            return
+        self._phash_backfill_task = asyncio.create_task(
+            self._phash_backfill_loop(),
+        )
+
+    async def _phash_backfill_loop(self) -> None:
+        try:
+            async with self._lock:
+                await self._backfill_missing_phashes(save=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "astrbot_plugin_smart_imagechat_hub: perceptual-hash backfill failed: %s",
+                exc,
+            )
+
     def _enqueue_auto_collection(
         self,
         group_id: str,
@@ -309,6 +329,7 @@ class AutoCollectionMixin:
             return
 
         accepted_any = False
+        filter_skipped_digests: list[str] = []
         for image in images:
             if not self._auto_collection_can_accept_new_item(auto_accept):
                 break
@@ -328,6 +349,19 @@ class AutoCollectionMixin:
                 continue
             if not self._is_allowed_image(Path(image_path)):
                 continue
+            phash = None
+            try:
+                phash = await asyncio.to_thread(self._cached_phash, Path(image_path))
+            except Exception:
+                phash = None
+            if auto_accept and self._auto_accept_has_filter(cfg):
+                skipped = await self._filter_skipped_collected_image(
+                    Path(image_path),
+                    cfg,
+                    filter_skipped_digests,
+                )
+                if skipped:
+                    continue
             try:
                 async with self._lock:
                     if not self._auto_collection_can_accept_new_item(auto_accept):
@@ -341,6 +375,7 @@ class AutoCollectionMixin:
                         known_digests=known_digests,
                         cleanup_pool=True,
                         save_pool=True,
+                        phash=phash,
                     )
                     if pending_item and auto_accept:
                         result = self._accept_pending_collection_images(
@@ -359,8 +394,129 @@ class AutoCollectionMixin:
             finally:
                 self._cleanup_auto_collection_temp_path(image_path)
 
+        if filter_skipped_digests:
+            self._remember_discarded_digests(filter_skipped_digests)
+
         if accepted_any:
             self._start_caption_background_task()
+
+    def _auto_accept_has_filter(self, cfg: dict[str, Any]) -> bool:
+        return bool(
+            cfg.get("auto_accept_reject_qr")
+            or cfg.get("auto_accept_reject_similar")
+            or cfg.get("auto_accept_filter_enabled")
+        )
+
+    async def _filter_skipped_collected_image(
+        self,
+        image_path: Path,
+        cfg: dict[str, Any],
+        filter_skipped_digests: list[str],
+    ) -> bool:
+        digest = ""
+        try:
+            digest = self._cached_sha256(image_path)
+        except Exception:
+            digest = ""
+        if digest and self._is_previously_discarded_digest(digest):
+            logger.info(
+                "astrbot_plugin_smart_imagechat_hub: skipped already-rejected collected image %s.",
+                image_path.name,
+            )
+            return True
+
+        reason = ""
+        if cfg.get("auto_accept_reject_qr") and await asyncio.to_thread(
+            self._image_contains_qr_code,
+            image_path,
+        ):
+            reason = "本地检测到二维码/付款码等识别码"
+        elif cfg.get("auto_accept_reject_similar"):
+            threshold = self._to_int(cfg.get("auto_accept_similar_threshold"), 6)
+            similar_rel_path = await asyncio.to_thread(
+                self._find_similar_image_rel_path,
+                image_path,
+                threshold,
+            )
+            if similar_rel_path:
+                reason = f"与已有图片相似: {similar_rel_path}"
+        elif cfg.get("auto_accept_filter_enabled"):
+            skip, llm_reason = await self._should_skip_auto_collected_image(
+                image_path,
+                cfg,
+            )
+            if skip:
+                reason = llm_reason or "LLM 判定跳过"
+
+        if reason:
+            if digest and digest not in filter_skipped_digests:
+                filter_skipped_digests.append(digest)
+            logger.info(
+                "astrbot_plugin_smart_imagechat_hub: auto collection filter skipped %s (%s).",
+                image_path.name,
+                reason,
+            )
+            return True
+        return False
+
+    async def _should_skip_auto_collected_image(
+        self,
+        image_path: Path,
+        cfg: dict[str, Any],
+    ) -> tuple[bool, str]:
+        prompt = str(cfg.get("auto_accept_filter_prompt") or "").strip()
+        if not prompt:
+            prompt = AUTO_ACCEPT_FILTER_DEFAULT_PROMPT
+        provider_id = self._default_image_caption_provider_id()
+        try:
+            resp = await self._llm_generate_with_provider_fallback(
+                primary_provider_id=provider_id,
+                operation_name="auto collection accept filter",
+                timeout_seconds=18,
+                allow_no_provider=True,
+                prompt=prompt,
+                image_urls=[str(image_path)],
+                contexts=[],
+                system_prompt=(
+                    "你是图片图库入库审核助手。只输出严格 JSON，"
+                    "不要输出 Markdown、解释或多余文本。"
+                ),
+            )
+        except Exception as exc:
+            logger.warning(
+                "astrbot_plugin_smart_imagechat_hub: "
+                "auto collection filter failed for %s: %s; accepting image.",
+                image_path.name,
+                exc,
+            )
+            return False, ""
+        if resp is None:
+            logger.warning(
+                "astrbot_plugin_smart_imagechat_hub: "
+                "no available provider for auto collection filter; accepting image %s.",
+                image_path.name,
+            )
+            return False, ""
+        completion_text = str(getattr(resp, "completion_text", "") or "")
+        keyword = self._text_contains_qr_keyword(completion_text)
+        if keyword:
+            logger.info(
+                "astrbot_plugin_smart_imagechat_hub: "
+                "auto collection filter AI response for %s mentions "
+                "QR-related keyword %r; skipping image.",
+                image_path.name,
+                keyword,
+            )
+            return True, f"AI 回复提到识别码关键词: {keyword}"
+        data = self._loads_json_object(completion_text)
+        if not isinstance(data, dict):
+            logger.debug(
+                "astrbot_plugin_smart_imagechat_hub: "
+                "auto collection filter returned non-JSON for %s; accepting image.",
+                image_path.name,
+            )
+            return False, ""
+        return bool(data.get("skip")), str(data.get("reason") or "").strip()
 
     def _auto_collection_can_accept_new_item(self, auto_accept: bool) -> bool:
         cfg = self._auto_collection_config()
@@ -517,6 +673,7 @@ class AutoCollectionMixin:
         known_digests: set[str] | None = None,
         cleanup_pool: bool = True,
         save_pool: bool = True,
+        phash: int | None = None,
     ) -> dict[str, Any] | None:
         if not source_path.is_file():
             return None
@@ -564,6 +721,13 @@ class AutoCollectionMixin:
             "sender_id": str(sender_id),
             "collected_at": now,
         }
+        if phash is None:
+            try:
+                phash = self._cached_phash(target_path)
+            except Exception:
+                phash = None
+        if phash is not None:
+            item["phash"] = phash
         images = self._collection_pool.setdefault("images", {})
         if not isinstance(images, dict):
             images = {}
@@ -931,6 +1095,9 @@ class AutoCollectionMixin:
                 "solidified_at": now,
                 "updated_at": now,
             }
+            pool_phash = item.get("phash")
+            if pool_phash is not None:
+                images[target_id]["phash"] = int(pool_phash)
             self._remove_collection_pool_item(image_id, delete_file=False)
             known_digests.add(target_digest)
             accepted.append(target_id)
